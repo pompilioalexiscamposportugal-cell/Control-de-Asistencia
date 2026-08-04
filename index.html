@@ -1,0 +1,943 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Libreta de Control de Asistencia · Maestría en Administración de Empresas</title>
+<style>
+  :root{
+    --navy:#14304d; --navy-deep:#0b1f33; --gold:#c69a3a; --gold-soft:#e8d19c;
+    --paper:#f6f4ee; --paper-line:#e2ddce; --ink:#23271f; --ink-soft:#5c6156;
+    --ok:#3f6b4a; --ok-bg:#e5efe4; --no:#a5493b; --no-bg:#f6e6e2;
+    --serif:"Iowan Old Style","Palatino Linotype","Book Antiqua",Georgia,serif;
+    --sans:"Segoe UI",ui-sans-serif,system-ui,-apple-system,Roboto,Arial,sans-serif;
+    --mono:"Courier New",Courier,monospace;
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; padding:0; }
+  body{
+    background:var(--paper);
+    background-image:linear-gradient(var(--paper-line) 1px,transparent 1px),linear-gradient(90deg,var(--paper-line) 1px,transparent 1px);
+    background-size:28px 28px;
+    color:var(--ink); font-family:var(--sans); padding:28px 20px 80px; min-height:100vh;
+  }
+  .sheet{ max-width:1320px; margin:0 auto; background:#fffdf8; border:1px solid var(--paper-line); box-shadow:0 1px 0 rgba(20,48,77,.04),0 18px 40px -30px rgba(11,31,51,.5); }
+
+  /* ===== overlay setup ===== */
+  #setupOverlay{
+    position:fixed; inset:0; background:rgba(11,31,51,.72); display:flex; align-items:center; justify-content:center; z-index:50; padding:20px;
+  }
+  .setup-card{
+    background:#fffdf8; max-width:460px; width:100%; border:1px solid var(--paper-line); box-shadow:0 20px 50px rgba(0,0,0,.3);
+  }
+  .setup-card .head{ background:var(--navy); background-image:linear-gradient(135deg,var(--navy),var(--navy-deep)); color:#f4f1e8; padding:22px 26px; }
+  .setup-card .head p.eyebrow{ font-size:11px; letter-spacing:.16em; text-transform:uppercase; color:var(--gold-soft); margin:0 0 6px; }
+  .setup-card .head h2{ font-family:var(--serif); font-size:21px; margin:0; font-weight:600; }
+  .setup-card .body{ padding:22px 26px 26px; }
+  .setup-card label{ font-size:12.5px; font-weight:600; color:var(--ink-soft); display:block; margin-bottom:6px; }
+  .setup-card input[type=number]{
+    width:100%; font-size:22px; font-family:var(--serif); padding:10px 12px; border:1px solid var(--paper-line); border-radius:4px; text-align:center; color:var(--navy);
+  }
+  .setup-card .hint{ font-size:11.5px; color:var(--ink-soft); margin-top:8px; line-height:1.5; }
+  .setup-card .actions{ margin-top:18px; text-align:right; }
+
+  /* ===== letterhead ===== */
+  header.letterhead{
+    background:var(--navy); background-image:linear-gradient(135deg,var(--navy) 0%,var(--navy-deep) 100%);
+    color:#f4f1e8; padding:22px 34px 20px; position:relative; overflow:hidden;
+  }
+  header.letterhead::after{ content:""; position:absolute; right:-40px; top:-60px; width:220px; height:220px; border:1px solid rgba(230,197,120,.18); border-radius:50%; }
+  .eyebrow{ font-size:11px; letter-spacing:.16em; text-transform:uppercase; color:var(--gold-soft); margin:0 0 6px; position:relative; }
+  h1.title{ font-family:var(--serif); font-weight:600; font-size:24px; margin:0 0 4px; position:relative; }
+  .subtitle{ font-size:13px; color:#d9d3c2; margin:0; position:relative; }
+
+  /* ===== tab bar ===== */
+  .tabbar{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:12px 34px; background:var(--navy-deep); border-bottom:2px solid var(--gold); }
+  .tab{
+    display:flex; align-items:center; gap:8px; padding:8px 14px; background:rgba(255,255,255,.06); color:#d9d3c2;
+    font-size:12.5px; font-weight:600; border-radius:4px 4px 0 0; cursor:pointer; border:1px solid transparent; white-space:nowrap;
+  }
+  .tab:hover{ background:rgba(255,255,255,.12); }
+  .tab.active{ background:#fffdf8; color:var(--navy); }
+  .tab .x{ opacity:.6; font-size:13px; padding:0 2px; }
+  .tab .x:hover{ opacity:1; color:var(--no); }
+  .tab-add{
+    padding:8px 12px; background:transparent; color:var(--gold-soft); border:1px dashed rgba(230,197,120,.5); border-radius:4px;
+    font-size:12.5px; font-weight:600; cursor:pointer;
+  }
+  .tab-add:hover{ background:rgba(230,197,120,.12); }
+  .tab-count{ margin-left:auto; font-size:11px; color:#9aa5b3; }
+
+  /* ===== toolbar ===== */
+  .toolbar{ display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap; padding:12px 34px; background:#fbf9f3; border-bottom:1px solid var(--paper-line); }
+  .toolbar .status{ font-size:12px; color:var(--ink-soft); display:flex; align-items:center; gap:8px; }
+  .dot{ width:7px; height:7px; border-radius:50%; background:#9db089; display:inline-block; }
+  .dot.saving{ background:var(--gold); animation:pulse 1s infinite; }
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+  .btn{ font-family:var(--sans); font-size:12.5px; font-weight:600; letter-spacing:.02em; border:1px solid var(--navy); background:#fff; color:var(--navy); padding:8px 14px; cursor:pointer; border-radius:3px; transition:background .15s,color .15s; }
+  .btn:hover{ background:var(--navy); color:#fff; }
+  .btn.primary{ background:var(--navy); color:#fff; }
+  .btn.primary:hover{ background:var(--navy-deep); }
+  .btn.gold{ border-color:var(--gold); color:#8a6a1f; background:#fff8e8; }
+  .btn.gold:hover{ background:var(--gold); color:#fff; }
+  .btn.danger{ border-color:var(--no); color:var(--no); }
+  .btn.danger:hover{ background:var(--no); color:#fff; }
+  .btn.small{ padding:6px 10px; font-size:11.5px; }
+  .btn:disabled{ opacity:.4; cursor:not-allowed; }
+  .btn-group{ display:flex; gap:8px; flex-wrap:wrap; }
+
+  /* ===== workspace / panels ===== */
+  .workspace{ padding:20px 34px 10px; }
+  details.panel{ border:1px solid var(--paper-line); border-radius:5px; margin-bottom:14px; background:#fffefb; }
+  details.panel[open]{ background:#fffdf8; }
+  details.panel summary{
+    list-style:none; cursor:pointer; padding:12px 16px; font-family:var(--serif); font-weight:600; font-size:15px; color:var(--navy);
+    display:flex; align-items:center; gap:8px; border-bottom:1px solid transparent;
+  }
+  details.panel[open] summary{ border-bottom:1px solid var(--paper-line); }
+  details.panel summary::-webkit-details-marker{ display:none; }
+  details.panel summary::before{ content:"▸"; color:var(--gold); font-size:12px; transition:transform .15s; }
+  details.panel[open] summary::before{ transform:rotate(90deg); }
+  .panel-body{ padding:16px; }
+
+  .field-grid{ display:grid; grid-template-columns:repeat(4,1fr); gap:12px 16px; }
+  .field{ display:flex; flex-direction:column; gap:4px; }
+  .field.wide{ grid-column:span 2; }
+  .field label{ font-size:11px; letter-spacing:.04em; text-transform:uppercase; color:var(--ink-soft); font-weight:600; }
+  .field input, .field select{
+    font-family:var(--sans); font-size:13px; padding:8px 10px; border:1px solid var(--paper-line); border-radius:3px; color:var(--ink); background:#fff;
+  }
+  .field input:focus, .field select:focus{ outline:none; border-color:var(--gold); }
+
+  .import-row{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding-bottom:12px; border-bottom:1px dashed var(--paper-line); margin-bottom:14px; }
+  .import-row input[type=file]{ font-size:12.5px; max-width:280px; }
+  #importStatus{ font-size:12px; color:var(--ink-soft); }
+  #importStatus.ok{ color:var(--ok); }
+  #importStatus.err{ color:var(--no); }
+
+  .manual-add-row{ display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap; margin-bottom:14px; }
+  .manual-add-row .field{ min-width:150px; }
+
+  table.students-table{ width:100%; border-collapse:collapse; font-size:12.5px; }
+  table.students-table th{ text-align:left; font-size:10.5px; letter-spacing:.06em; text-transform:uppercase; color:var(--ink-soft); padding:6px 8px; border-bottom:2px solid var(--paper-line); }
+  table.students-table td{ padding:6px 8px; border-bottom:1px solid var(--paper-line); }
+  table.students-table td[contenteditable=true]{ cursor:text; }
+  table.students-table td[contenteditable=true]:focus{ outline:1px solid var(--gold); background:#fff8e8; }
+  table.students-table tr:hover td{ background:rgba(20,48,77,.02); }
+  .row-del{ color:var(--no); cursor:pointer; font-weight:700; font-size:13px; }
+  .row-del:hover{ text-decoration:underline; }
+  .empty-note{ font-size:12.5px; color:var(--ink-soft); font-style:italic; padding:8px 0; }
+
+  .dow-checks{ display:flex; gap:10px; flex-wrap:wrap; margin:10px 0 14px; }
+  .dow-checks label{ display:flex; align-items:center; gap:5px; font-size:12.5px; background:#f6f4ee; border:1px solid var(--paper-line); padding:6px 10px; border-radius:20px; cursor:pointer; }
+  .dow-checks input{ accent-color:var(--navy); }
+  .date-range-row{ display:flex; gap:14px; flex-wrap:wrap; align-items:flex-end; margin-bottom:6px; }
+  .chips{ display:flex; gap:6px; flex-wrap:wrap; margin-top:10px; }
+  .chip{ background:var(--ok-bg); color:var(--ok); font-size:11px; padding:4px 8px 4px 10px; border-radius:14px; display:flex; align-items:center; gap:6px; }
+  .chip .cx{ cursor:pointer; font-weight:700; opacity:.7; }
+  .chip .cx:hover{ opacity:1; color:var(--no); }
+  .sessions-empty{ font-size:12.5px; color:var(--ink-soft); font-style:italic; }
+
+  /* group letterhead inside workspace */
+  .group-head{ padding:14px 18px; margin-bottom:16px; background:#fbf9f3; border:1px solid var(--paper-line); border-left:4px solid var(--gold); }
+  .group-head h2{ font-family:var(--serif); font-size:18px; margin:0 0 8px; color:var(--navy); }
+  .group-head .meta{ display:flex; flex-wrap:wrap; gap:6px 22px; font-size:12px; color:var(--ink-soft); }
+  .group-head .meta b{ color:var(--ink); }
+
+  /* ===== summary strip ===== */
+  .summary{ display:grid; grid-template-columns:repeat(4,1fr); gap:1px; background:var(--paper-line); border:1px solid var(--paper-line); margin-bottom:0; }
+  .summary .card{ background:#fffdf8; padding:14px 20px; }
+  .summary .num{ font-family:var(--serif); font-size:24px; color:var(--navy); line-height:1; }
+  .summary .label{ font-size:10px; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-soft); margin-top:5px; }
+
+  /* ===== attendance table ===== */
+  .table-wrap{ overflow-x:auto; border:1px solid var(--paper-line); border-top:none; }
+  table.att{ width:100%; border-collapse:collapse; font-size:12.5px; min-width:900px; }
+  table.att thead th{ background:var(--navy); color:#fff; font-weight:600; padding:9px 5px 10px; text-align:center; border-left:1px solid rgba(255,255,255,.08); white-space:nowrap; }
+  table.att thead th .dow{ display:block; font-size:9.5px; color:var(--gold-soft); font-weight:500; letter-spacing:.05em; text-transform:uppercase; }
+  table.att thead th.static{ text-align:left; padding-left:14px; background:var(--navy-deep); }
+  th.col-num{ width:32px; } th.col-ced{ width:100px; } th.col-name{ min-width:220px; text-align:left; }
+  th.col-stat{ width:64px; } th.col-pct{ width:74px; } th.col-right{ width:86px; }
+  table.att tbody td{ padding:7px 5px; border-bottom:1px solid var(--paper-line); text-align:center; vertical-align:middle; }
+  table.att tbody tr:nth-child(even) td{ background:rgba(20,48,77,.02); }
+  table.att tbody tr:hover td{ background:rgba(198,154,58,.07); }
+  td.num{ color:var(--ink-soft); font-size:11.5px; }
+  td.ced{ font-family:var(--mono); font-size:11.5px; color:var(--ink-soft); }
+  td.name{ text-align:left; padding-left:14px; font-weight:600; color:var(--navy-deep); }
+
+  .att-toggle{
+    width:26px; height:26px; border-radius:4px; border:1.5px solid #b9b2a0; background:#fff; cursor:pointer; font-size:14px; font-weight:700; line-height:1; display:inline-flex; align-items:center; justify-content:center; transition:all .12s;
+  }
+  .att-toggle.present{ background:var(--ok); border-color:var(--ok); color:#fff; }
+  .att-toggle.absent{ background:var(--no-bg); border-color:var(--no); color:var(--no); }
+  .att-toggle:hover{ transform:scale(1.08); }
+
+  td.stat-a{ color:var(--ok); font-weight:700; } td.stat-i{ color:var(--no); font-weight:700; }
+  .pct-wrap{ display:flex; flex-direction:column; align-items:center; gap:4px; }
+  .pct-num{ font-family:var(--serif); font-size:14px; font-weight:600; color:var(--navy); }
+  .pct-bar{ width:50px; height:4px; background:#e7e2d3; border-radius:2px; overflow:hidden; }
+  .pct-fill{ height:100%; background:var(--gold); }
+  .badge{ display:inline-block; font-size:10px; font-weight:700; letter-spacing:.04em; padding:4px 8px; border-radius:20px; text-transform:uppercase; }
+  .badge.si{ background:var(--ok-bg); color:var(--ok); } .badge.no{ background:var(--no-bg); color:var(--no); }
+
+  table.att tfoot td{ padding:11px 5px; font-size:10.5px; color:var(--ink-soft); border-top:2px solid var(--navy); background:#fbf9f3; text-align:center; }
+  table.att tfoot td.name{ text-align:left; padding-left:14px; font-weight:700; color:var(--navy); text-transform:uppercase; font-size:10.5px; }
+  table.att tfoot td.foot-avg{ font-weight:700; color:var(--navy); font-family:var(--serif); font-size:13px; }
+
+  .placeholder-box{ padding:30px; text-align:center; color:var(--ink-soft); font-size:13px; border:1px dashed var(--paper-line); background:#fbf9f3; }
+
+  footer.notes{ padding:16px 34px 26px; font-size:11.5px; color:var(--ink-soft); border-top:1px solid var(--paper-line); }
+  footer.notes b{ color:var(--ink); }
+
+  @media print{
+    body{ background:#fff; padding:0; background-image:none; }
+    .toolbar, .tabbar, details.panel, #setupOverlay{ display:none !important; }
+    .sheet{ box-shadow:none; border:none; }
+    header.letterhead, table.att thead th{ -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  }
+  @media (max-width:900px){
+    .field-grid{ grid-template-columns:repeat(2,1fr); }
+    .summary{ grid-template-columns:repeat(2,1fr); }
+  }
+</style>
+</head>
+<body>
+
+<div id="setupOverlay">
+  <div class="setup-card">
+    <div class="head">
+      <p class="eyebrow">Universidad de Panamá</p>
+      <h2>Libreta de Control de Asistencia</h2>
+    </div>
+    <div class="body">
+      <label for="numHojas">¿Cuántas hojas de asistencia necesita? (grupos)</label>
+      <input type="number" id="numHojas" min="1" max="7" value="1">
+      <p class="hint">Puede administrar hasta <b>7 grupos distintos</b> en un mismo archivo, cada uno con su propia asignatura, lista de estudiantes y fechas de clase. Podrá agregar o quitar hojas después si lo necesita.</p>
+      <div class="actions">
+        <button class="btn primary" id="btnCrearLibro">Crear libro de control</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="sheet" id="app" style="display:none">
+
+  <header class="letterhead">
+    <p class="eyebrow">Universidad de Panamá</p>
+    <h1 class="title">Libreta de Control de Asistencia</h1>
+    <p class="subtitle">Registro de asistencia a clases presenciales — hasta 7 grupos por libro</p>
+  </header>
+
+  <div class="tabbar" id="tabBar"></div>
+
+  <div class="toolbar">
+    <span class="status"><span class="dot" id="statusDot"></span><span id="statusText">Listo</span></span>
+    <div class="btn-group">
+      <button class="btn primary" id="btnSave">Guardar libro</button>
+      <button class="btn" id="btnPrint">Imprimir hoja actual</button>
+      <button class="btn danger" id="btnResetAtt">Reiniciar asistencia de esta hoja</button>
+    </div>
+  </div>
+
+  <div class="workspace" id="workspace"></div>
+
+  <footer class="notes">
+    <b>Regla de evaluación:</b> el estudiante obtiene <b>derecho a nota</b> cuando su porcentaje de asistencia a las sesiones presenciales programadas de su grupo supera el <b>50%</b>.
+    Un check verde (✓) equivale a asistencia; una cruz roja (✗) equivale a inasistencia. Cada casilla inicia en ✗ y cambia a ✓ al hacer clic.
+  </footer>
+</div>
+
+<!-- Librerías para lectura de archivos (solo se usan al importar estudiantes) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.4.120/build/pdf.min.js"></script>
+<script>
+  if (window['pdfjsLib']) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.4.120/build/pdf.worker.min.js";
+  }
+</script>
+
+<script>
+(function(){
+  const STORAGE_KEY = "libreta_asistencia_multiple_v1";
+  const CED_RE = /\b\d{1,2}-\d{2,4}-\d{1,6}\b/;
+  const DOW_NAMES = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
+  const DOW_SHORT = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
+  const MONTHS_SHORT = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+  const LOWER_WORDS = ['de','del','la','las','los','y'];
+
+  let workbook = null; // { groups:[...], activeIndex:0 }
+  let saveTimer = null;
+
+  /* ---------- utilidades ---------- */
+  function uid(){ return 'g_' + Math.random().toString(36).slice(2,10); }
+
+  function emptyGroup(n){
+    return {
+      id: uid(),
+      tabName: "Grupo " + n,
+      info: {asignatura:"", carrera:"", anio:"", semestre:"", profesor:"", codAsig:"", codHorario:"", aula:""},
+      students: [],
+      sessions: [],
+      attendance: {}
+    };
+  }
+
+  function toTitleCase(str){
+    return str.toLowerCase().split(/\s+/).map((w,i)=>{
+      if(!w) return w;
+      if(i>0 && LOWER_WORDS.includes(w)) return w;
+      return w.charAt(0).toUpperCase() + w.slice(1);
+    }).join(' ');
+  }
+
+  function dedupe(list){
+    const map = new Map();
+    list.forEach(s => { if(!map.has(s.ced)) map.set(s.ced, s); });
+    return Array.from(map.values());
+  }
+
+  function activeGroup(){ return workbook.groups[workbook.activeIndex]; }
+
+  /* ---------- persistencia ---------- */
+  function setStatus(text, saving){
+    const t = document.getElementById("statusText");
+    const d = document.getElementById("statusDot");
+    if(t) t.textContent = text;
+    if(d) d.className = "dot" + (saving ? " saving" : "");
+  }
+
+  function saveWorkbook(immediate){
+    setStatus("Guardando…", true);
+    clearTimeout(saveTimer);
+    const doSave = () => {
+      try{
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(workbook));
+        setStatus(immediate ? "Libro guardado correctamente ✓" : "Guardado", false);
+      }catch(e){
+        console.error(e);
+        setStatus("No se pudo guardar (memoria del navegador llena o bloqueada)", false);
+      }
+    };
+    if(immediate) doSave(); else saveTimer = setTimeout(doSave, 250);
+  }
+
+  function loadWorkbook(){
+    try{
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if(raw){ workbook = JSON.parse(raw); return true; }
+    }catch(e){ console.error(e); }
+    return false;
+  }
+
+  /* ---------- parseo de archivos ---------- */
+  function parseLinesGeneric(text){
+    const lines = text.split(/\r?\n/);
+    const results = [];
+    for(const line of lines){
+      const m = line.match(CED_RE);
+      if(!m) continue;
+      const ced = m[0];
+      let rest = line.slice(m.index + ced.length);
+      rest = rest.replace(/^[\s\-–—:;,]+/, '');
+      const cut = rest.search(/(\d{6,}|@|https?:)/);
+      let namePart = cut >= 0 ? rest.slice(0, cut) : rest;
+      namePart = namePart.replace(/[-–—]+$/, '').replace(/\s{2,}/g, ' ').trim();
+      if(namePart.length < 3 || /^-+$/.test(namePart)) continue;
+      results.push({ced, nombre: toTitleCase(namePart)});
+    }
+    return dedupe(results);
+  }
+
+  function parseRowsGeneric(rows){
+    let cedCol = -1, nameCol = -1;
+    const scanRows = Math.min(rows.length, 6);
+    for(let r = 0; r < scanRows && (cedCol===-1 || nameCol===-1); r++){
+      const row = rows[r] || [];
+      for(let c = 0; c < row.length; c++){
+        const cell = String(row[c] || '').toLowerCase();
+        if(cedCol === -1 && /c[eé]dula/.test(cell)) cedCol = c;
+        if(nameCol === -1 && /nombre/.test(cell)) nameCol = c;
+      }
+    }
+    const results = [];
+    if(cedCol !== -1 && nameCol !== -1){
+      rows.forEach(row => {
+        const cedRaw = String(row[cedCol] || '').trim();
+        const nameRaw = String(row[nameCol] || '').trim();
+        const m = cedRaw.match(CED_RE);
+        if(m && nameRaw.length >= 3) results.push({ced: m[0], nombre: toTitleCase(nameRaw)});
+      });
+    } else {
+      rows.forEach(row => {
+        let ced = null, cedIdx = -1;
+        for(let c = 0; c < row.length; c++){
+          const cell = String(row[c] || '').trim();
+          const m = cell.match(CED_RE);
+          if(m){ ced = m[0]; cedIdx = c; break; }
+        }
+        if(!ced) return;
+        let best = '', bestScore = -1;
+        row.forEach((cell, idx) => {
+          if(idx === cedIdx) return;
+          const s = String(cell || '').trim();
+          if(!s || s.includes('@')) return;
+          const letters = (s.match(/[A-Za-zÁÉÍÓÚÑáéíóúñ]/g) || []).length;
+          if(letters > bestScore && letters >= 3){ bestScore = letters; best = s; }
+        });
+        if(best) results.push({ced, nombre: toTitleCase(best)});
+      });
+    }
+    return dedupe(results);
+  }
+
+  async function parseExcelFile(file){
+    const buf = await file.arrayBuffer();
+    const wb = XLSX.read(buf, {type:'array'});
+    const sheet = wb.Sheets[wb.SheetNames[0]];
+    const rows = XLSX.utils.sheet_to_json(sheet, {header:1, raw:false, defval:''});
+    return parseRowsGeneric(rows);
+  }
+
+  async function parseDocxFile(file){
+    const buf = await file.arrayBuffer();
+    const result = await mammoth.convertToHtml({arrayBuffer: buf});
+    const doc = new DOMParser().parseFromString(result.value, 'text/html');
+    const tables = doc.querySelectorAll('table');
+    if(tables.length){
+      const rows = [];
+      tables.forEach(table => {
+        table.querySelectorAll('tr').forEach(tr => {
+          rows.push(Array.from(tr.querySelectorAll('td,th')).map(td => td.textContent.trim()));
+        });
+      });
+      const parsed = parseRowsGeneric(rows);
+      if(parsed.length) return parsed;
+    }
+    const raw = await mammoth.extractRawText({arrayBuffer: buf});
+    return parseLinesGeneric(raw.value);
+  }
+
+  async function parsePdfFile(file){
+    const buf = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({data: buf}).promise;
+    let fullText = '';
+    for(let p = 1; p <= pdf.numPages; p++){
+      const page = await pdf.getPage(p);
+      const content = await page.getTextContent();
+      const items = content.items.map(it => ({str: it.str, x: it.transform[4], y: it.transform[5]}));
+      items.sort((a,b) => b.y - a.y || a.x - b.x);
+      const lines = []; let curY = null, curLine = [];
+      items.forEach(it => {
+        if(curY === null || Math.abs(it.y - curY) <= 3){
+          curLine.push(it.str); curY = (curY === null) ? it.y : curY;
+        } else {
+          lines.push(curLine.join(' ')); curLine = [it.str]; curY = it.y;
+        }
+      });
+      if(curLine.length) lines.push(curLine.join(' '));
+      fullText += lines.join('\n') + '\n';
+    }
+    return parseLinesGeneric(fullText);
+  }
+
+  function setImportStatus(msg, cls){
+    const el = document.getElementById('importStatus');
+    if(!el) return;
+    el.textContent = msg;
+    el.className = cls || '';
+  }
+
+  async function handleImport(){
+    const fileInput = document.getElementById('fileInput');
+    const file = fileInput.files[0];
+    if(!file){ setImportStatus('Seleccione un archivo primero.', 'err'); return; }
+    setImportStatus('Procesando archivo…');
+    try{
+      const ext = file.name.split('.').pop().toLowerCase();
+      let parsed = [];
+      if(ext === 'xlsx' || ext === 'xls') parsed = await parseExcelFile(file);
+      else if(ext === 'docx') parsed = await parseDocxFile(file);
+      else if(ext === 'pdf') parsed = await parsePdfFile(file);
+      else { setImportStatus('Formato no soportado. Use PDF, Excel (.xlsx/.xls) o Word (.docx).', 'err'); return; }
+
+      if(!parsed.length){
+        setImportStatus('No se pudieron detectar estudiantes automáticamente. Verifique el archivo o agréguelos manualmente.', 'err');
+        return;
+      }
+      const group = activeGroup();
+      let added = 0, updated = 0;
+      parsed.forEach(s => {
+        const existing = group.students.find(x => x.ced === s.ced);
+        if(existing){ if(existing.nombre !== s.nombre){ existing.nombre = s.nombre; updated++; } }
+        else { group.students.push(s); added++; }
+      });
+      group.students.sort((a,b) => a.nombre.localeCompare(b.nombre, 'es'));
+      setImportStatus(`Importación completa: ${added} agregado(s), ${updated} actualizado(s). Total: ${group.students.length} estudiante(s).`, 'ok');
+      fileInput.value = '';
+      saveWorkbook();
+      renderWorkspace();
+    }catch(e){
+      console.error(e);
+      setImportStatus('Ocurrió un error al leer el archivo: ' + e.message, 'err');
+    }
+  }
+
+  /* ---------- fechas de clase ---------- */
+  function generateSessions(){
+    const start = document.getElementById('dateStart').value;
+    const end = document.getElementById('dateEnd').value;
+    if(!start || !end){ alert('Seleccione fecha de inicio y fecha final.'); return; }
+    if(end < start){ alert('La fecha final debe ser igual o posterior a la fecha de inicio.'); return; }
+    const selectedDow = Array.from(document.querySelectorAll('.dow-check:checked')).map(cb => parseInt(cb.value,10));
+    if(!selectedDow.length){ alert('Seleccione al menos un día de la semana.'); return; }
+
+    const group = activeGroup();
+    if(group.sessions.length){
+      if(!confirm('Esto reemplazará las fechas de clase actuales de esta hoja y podría afectar los registros de asistencia ya marcados. ¿Desea continuar?')) return;
+    }
+
+    const sessions = [];
+    let cur = new Date(start + 'T00:00:00');
+    const endDate = new Date(end + 'T00:00:00');
+    while(cur <= endDate){
+      if(selectedDow.includes(cur.getDay())){
+        const iso = cur.getFullYear() + '-' + String(cur.getMonth()+1).padStart(2,'0') + '-' + String(cur.getDate()).padStart(2,'0');
+        sessions.push({date: iso, label: cur.getDate() + ' ' + MONTHS_SHORT[cur.getMonth()], dow: DOW_NAMES[cur.getDay()]});
+      }
+      cur.setDate(cur.getDate() + 1);
+    }
+    group.sessions = sessions;
+    const validDates = new Set(sessions.map(s => s.date));
+    Object.keys(group.attendance).forEach(ced => {
+      Object.keys(group.attendance[ced] || {}).forEach(d => {
+        if(!validDates.has(d)) delete group.attendance[ced][d];
+      });
+    });
+    saveWorkbook();
+    renderWorkspace();
+  }
+
+  function removeSession(date){
+    const group = activeGroup();
+    if(!confirm('¿Quitar la sesión del ' + date + ' de esta hoja?')) return;
+    group.sessions = group.sessions.filter(s => s.date !== date);
+    Object.keys(group.attendance).forEach(ced => { if(group.attendance[ced]) delete group.attendance[ced][date]; });
+    saveWorkbook();
+    renderWorkspace();
+  }
+
+  /* ---------- cálculo y asistencia ---------- */
+  function computeStats(group, ced){
+    const rec = group.attendance[ced] || {};
+    let asist = 0;
+    group.sessions.forEach(s => { if(rec[s.date]) asist++; });
+    const total = group.sessions.length;
+    const inasist = total - asist;
+    const pct = total ? Math.round((asist/total)*1000)/10 : 0;
+    const derecho = total ? pct > 50 : false;
+    return {asist, inasist, pct, derecho, total};
+  }
+
+  function toggleAttendance(ced, date){
+    const group = activeGroup();
+    if(!group.attendance[ced]) group.attendance[ced] = {};
+    group.attendance[ced][date] = !group.attendance[ced][date];
+    saveWorkbook();
+    renderWorkspace();
+  }
+
+  /* ---------- render: tabs ---------- */
+  function renderTabs(){
+    const bar = document.getElementById('tabBar');
+    bar.innerHTML = '';
+    workbook.groups.forEach((g, idx) => {
+      const tab = document.createElement('div');
+      tab.className = 'tab' + (idx === workbook.activeIndex ? ' active' : '');
+      const label = document.createElement('span');
+      label.textContent = g.tabName;
+      label.title = 'Doble clic para renombrar';
+      label.addEventListener('dblclick', (e) => {
+        e.stopPropagation();
+        const nuevo = prompt('Nuevo nombre de la hoja:', g.tabName);
+        if(nuevo && nuevo.trim()){ g.tabName = nuevo.trim(); saveWorkbook(); renderTabs(); }
+      });
+      tab.appendChild(label);
+      if(workbook.groups.length > 1){
+        const x = document.createElement('span');
+        x.className = 'x'; x.textContent = '✕'; x.title = 'Eliminar esta hoja';
+        x.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if(confirm('¿Eliminar la hoja "' + g.tabName + '"? Se perderán todos sus datos.')){
+            workbook.groups.splice(idx,1);
+            if(workbook.activeIndex >= workbook.groups.length) workbook.activeIndex = workbook.groups.length - 1;
+            saveWorkbook(); renderApp();
+          }
+        });
+        tab.appendChild(x);
+      }
+      tab.addEventListener('click', () => { workbook.activeIndex = idx; renderApp(); });
+      bar.appendChild(tab);
+    });
+    if(workbook.groups.length < 7){
+      const add = document.createElement('div');
+      add.className = 'tab-add';
+      add.textContent = '+ Agregar hoja';
+      add.addEventListener('click', () => {
+        workbook.groups.push(emptyGroup(workbook.groups.length + 1));
+        workbook.activeIndex = workbook.groups.length - 1;
+        saveWorkbook(); renderApp();
+      });
+      bar.appendChild(add);
+    }
+    const count = document.createElement('div');
+    count.className = 'tab-count';
+    count.textContent = workbook.groups.length + ' / 7 hojas';
+    bar.appendChild(count);
+  }
+
+  /* ---------- render: workspace ---------- */
+  function renderWorkspace(){
+    const group = activeGroup();
+    const ws = document.getElementById('workspace');
+    ws.innerHTML = '';
+
+    /* --- panel 1: datos generales --- */
+    const p1 = document.createElement('details');
+    p1.className = 'panel';
+    p1.open = !(group.info.asignatura && group.students.length && group.sessions.length);
+    p1.innerHTML = `<summary>1. Datos generales del grupo</summary><div class="panel-body"><div class="field-grid" id="infoGrid"></div></div>`;
+    ws.appendChild(p1);
+    const infoGrid = p1.querySelector('#infoGrid');
+    const fields = [
+      ['asignatura','Nombre de la asignatura','wide'],
+      ['carrera','Carrera / Programa','wide'],
+      ['anio','Año','normal'],
+      ['semestre','Semestre','normal'],
+      ['profesor','Profesor(a)','wide'],
+      ['codAsig','Código de asignatura','normal'],
+      ['codHorario','Código de horario','normal'],
+      ['aula','Aula','normal'],
+    ];
+    fields.forEach(([key,label,size]) => {
+      const div = document.createElement('div');
+      div.className = 'field' + (size==='wide' ? ' wide' : '');
+      div.innerHTML = `<label>${label}</label><input type="text" data-key="${key}" value="${escapeAttr(group.info[key]||'')}">`;
+      const input = div.querySelector('input');
+      input.addEventListener('input', () => { group.info[key] = input.value; saveWorkbook(); refreshGroupHead(); });
+      infoGrid.appendChild(div);
+    });
+
+    /* --- panel 2: estudiantes --- */
+    const p2 = document.createElement('details');
+    p2.className = 'panel';
+    p2.open = group.students.length === 0;
+    p2.innerHTML = `<summary>2. Estudiantes (${group.students.length})</summary><div class="panel-body">
+      <div class="import-row">
+        <input type="file" id="fileInput" accept=".pdf,.xlsx,.xls,.docx">
+        <button class="btn gold small" id="btnImport">Cargar estudiantes desde archivo</button>
+        <span id="importStatus"></span>
+      </div>
+      <div class="manual-add-row">
+        <div class="field"><label>Cédula</label><input type="text" id="manCed" placeholder="9-000-0000"></div>
+        <div class="field wide"><label>Nombre completo</label><input type="text" id="manName" placeholder="Nombre Apellido"></div>
+        <button class="btn small" id="btnAddStudent">+ Agregar</button>
+      </div>
+      <div id="studentsTableWrap"></div>
+    </div>`;
+    ws.appendChild(p2);
+    p2.querySelector('#btnImport').addEventListener('click', handleImport);
+    p2.querySelector('#btnAddStudent').addEventListener('click', () => {
+      const ced = p2.querySelector('#manCed').value.trim();
+      const name = p2.querySelector('#manName').value.trim();
+      if(!CED_RE.test(ced)){ alert('Ingrese una cédula válida, ej: 9-729-2048'); return; }
+      if(name.length < 3){ alert('Ingrese el nombre completo del estudiante.'); return; }
+      const group = activeGroup();
+      if(group.students.some(s => s.ced === ced)){ alert('Ya existe un estudiante con esa cédula en esta hoja.'); return; }
+      group.students.push({ced, nombre: toTitleCase(name)});
+      group.students.sort((a,b) => a.nombre.localeCompare(b.nombre,'es'));
+      saveWorkbook(); renderWorkspace();
+    });
+    renderStudentsTable(p2.querySelector('#studentsTableWrap'));
+
+    /* --- panel 3: fechas --- */
+    const p3 = document.createElement('details');
+    p3.className = 'panel';
+    p3.open = group.sessions.length === 0;
+    p3.innerHTML = `<summary>3. Fechas de clase (${group.sessions.length} sesiones)</summary><div class="panel-body">
+      <div class="date-range-row">
+        <div class="field"><label>Fecha de inicio</label><input type="date" id="dateStart"></div>
+        <div class="field"><label>Fecha final</label><input type="date" id="dateEnd"></div>
+      </div>
+      <label style="font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-soft);font-weight:600;">Días de clase en semana</label>
+      <div class="dow-checks" id="dowChecks"></div>
+      <button class="btn small primary" id="btnGenDates">Generar columnas de clases</button>
+      <div id="sessionsChips"></div>
+    </div>`;
+    ws.appendChild(p3);
+    const dowChecks = p3.querySelector('#dowChecks');
+    [1,2,3,4,5,6,0].forEach(dv => {
+      const lbl = document.createElement('label');
+      lbl.innerHTML = `<input type="checkbox" class="dow-check" value="${dv}"> ${DOW_SHORT[dv]}`;
+      dowChecks.appendChild(lbl);
+    });
+    p3.querySelector('#btnGenDates').addEventListener('click', generateSessions);
+    const chipsWrap = p3.querySelector('#sessionsChips');
+    if(group.sessions.length){
+      const chips = document.createElement('div'); chips.className = 'chips';
+      group.sessions.forEach(s => {
+        const chip = document.createElement('span'); chip.className = 'chip';
+        chip.innerHTML = `${s.label} · ${s.dow} <span class="cx" title="Quitar esta fecha">✕</span>`;
+        chip.querySelector('.cx').addEventListener('click', () => removeSession(s.date));
+        chips.appendChild(chip);
+      });
+      chipsWrap.appendChild(chips);
+    } else {
+      chipsWrap.innerHTML = '<p class="sessions-empty">Aún no se han generado fechas de clase para esta hoja.</p>';
+    }
+
+    /* --- encabezado del grupo sobre la tabla --- */
+    const gh = document.createElement('div');
+    gh.className = 'group-head';
+    gh.id = 'groupHead';
+    ws.appendChild(gh);
+    refreshGroupHead();
+
+    /* --- resumen --- */
+    const summary = document.createElement('div');
+    summary.className = 'summary';
+    summary.id = 'summaryStrip';
+    ws.appendChild(summary);
+
+    /* --- tabla de asistencia --- */
+    if(!group.students.length || !group.sessions.length){
+      const box = document.createElement('div');
+      box.className = 'placeholder-box';
+      box.textContent = 'Para ver la tabla de asistencia, agregue estudiantes (paso 2) y genere las fechas de clase (paso 3).';
+      ws.appendChild(box);
+    } else {
+      const wrap = document.createElement('div');
+      wrap.className = 'table-wrap';
+      wrap.appendChild(buildAttendanceTable(group));
+      ws.appendChild(wrap);
+    }
+
+    updateSummary();
+  }
+
+  function refreshGroupHead(){
+    const group = activeGroup();
+    const gh = document.getElementById('groupHead');
+    if(!gh) return;
+    const i = group.info;
+    gh.innerHTML = `
+      <h2>${escapeHtml(i.asignatura || 'Asignatura sin definir')}</h2>
+      <div class="meta">
+        <span>Carrera: <b>${escapeHtml(i.carrera||'—')}</b></span>
+        <span>Año-Semestre: <b>${escapeHtml((i.anio||'—') + (i.semestre?('-'+i.semestre):''))}</b></span>
+        <span>Profesor(a): <b>${escapeHtml(i.profesor||'—')}</b></span>
+        <span>Cód. Asignatura: <b>${escapeHtml(i.codAsig||'—')}</b></span>
+        <span>Cód. Horario: <b>${escapeHtml(i.codHorario||'—')}</b></span>
+        <span>Aula: <b>${escapeHtml(i.aula||'—')}</b></span>
+      </div>`;
+  }
+
+  function renderStudentsTable(container){
+    const group = activeGroup();
+    if(!group.students.length){
+      container.innerHTML = '<p class="empty-note">Aún no hay estudiantes en esta hoja. Impórtelos desde un archivo o agréguelos manualmente.</p>';
+      return;
+    }
+    const table = document.createElement('table');
+    table.className = 'students-table';
+    table.innerHTML = `<thead><tr><th style="width:34px;">#</th><th style="width:130px;">Cédula</th><th>Nombre</th><th style="width:34px;"></th></tr></thead><tbody></tbody>`;
+    const tbody = table.querySelector('tbody');
+    group.students.forEach((s, idx) => {
+      const tr = document.createElement('tr');
+      const tdNum = document.createElement('td'); tdNum.textContent = idx+1; tr.appendChild(tdNum);
+      const tdCed = document.createElement('td'); tdCed.textContent = s.ced; tdCed.contentEditable = 'true';
+      tdCed.addEventListener('blur', () => {
+        const val = tdCed.textContent.trim();
+        if(CED_RE.test(val)) s.ced = val.match(CED_RE)[0]; else tdCed.textContent = s.ced;
+        saveWorkbook();
+      });
+      tr.appendChild(tdCed);
+      const tdName = document.createElement('td'); tdName.textContent = s.nombre; tdName.contentEditable = 'true';
+      tdName.addEventListener('blur', () => {
+        const val = tdName.textContent.trim();
+        if(val.length >= 3){ s.nombre = val; } else { tdName.textContent = s.nombre; }
+        saveWorkbook();
+      });
+      tr.appendChild(tdName);
+      const tdDel = document.createElement('td');
+      const del = document.createElement('span'); del.className = 'row-del'; del.textContent = '✕';
+      del.title = 'Eliminar estudiante';
+      del.addEventListener('click', () => {
+        if(!confirm('¿Eliminar a ' + s.nombre + ' de esta hoja?')) return;
+        group.students = group.students.filter(x => x.ced !== s.ced);
+        delete group.attendance[s.ced];
+        saveWorkbook(); renderWorkspace();
+      });
+      tdDel.appendChild(del);
+      tr.appendChild(tdDel);
+      tbody.appendChild(tr);
+    });
+    container.innerHTML = '';
+    container.appendChild(table);
+  }
+
+  function buildAttendanceTable(group){
+    const table = document.createElement('table');
+    table.className = 'att';
+
+    const thead = document.createElement('thead');
+    const trh = document.createElement('tr');
+    trh.innerHTML = `<th class="static col-num">#</th><th class="static col-ced">Cédula</th><th class="static col-name">Estudiante</th>`;
+    group.sessions.forEach(s => {
+      const th = document.createElement('th');
+      th.innerHTML = s.label + '<span class="dow">' + s.dow.slice(0,3) + '</span>';
+      trh.appendChild(th);
+    });
+    ['Asist.','Inasist.','% Asist.','Derecho\na nota'].forEach((h,i) => {
+      const th = document.createElement('th');
+      th.className = 'static ' + (i<2?'col-stat':i===2?'col-pct':'col-right');
+      th.textContent = h;
+      trh.appendChild(th);
+    });
+    thead.appendChild(trh);
+    table.appendChild(thead);
+
+    const tbody = document.createElement('tbody');
+    group.students.forEach((s, idx) => {
+      const tr = document.createElement('tr');
+      tr.dataset.ced = s.ced;
+      tr.innerHTML = `<td class="num">${idx+1}</td><td class="ced">${escapeHtml(s.ced)}</td><td class="name">${escapeHtml(s.nombre)}</td>`;
+
+      group.sessions.forEach(sess => {
+        const td = document.createElement('td');
+        const rec = group.attendance[s.ced] || {};
+        const present = !!rec[sess.date];
+        const btn = document.createElement('button');
+        btn.className = 'att-toggle ' + (present ? 'present' : 'absent');
+        btn.textContent = present ? '✓' : '✗';
+        btn.title = present ? 'Asistió (clic para cambiar)' : 'No asistió (clic para cambiar)';
+        btn.addEventListener('click', () => toggleAttendance(s.ced, sess.date));
+        td.appendChild(btn);
+        tr.appendChild(td);
+      });
+
+      const stats = computeStats(group, s.ced);
+      const tdA = document.createElement('td'); tdA.className = 'stat-a'; tdA.textContent = stats.asist; tr.appendChild(tdA);
+      const tdI = document.createElement('td'); tdI.className = 'stat-i'; tdI.textContent = stats.inasist; tr.appendChild(tdI);
+      const tdP = document.createElement('td'); tdP.innerHTML = pctHtml(stats.pct); tr.appendChild(tdP);
+      const tdD = document.createElement('td'); tdD.innerHTML = badgeHtml(stats.derecho); tr.appendChild(tdD);
+
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+
+    const tfoot = document.createElement('tfoot');
+    const trf = document.createElement('tr');
+    const tdName = document.createElement('td'); tdName.className = 'name'; tdName.colSpan = 3; tdName.textContent = 'Totales del grupo';
+    trf.appendChild(tdName);
+    let totalAsist = 0, totalPosible = group.students.length * group.sessions.length, totalDerecho = 0;
+    group.sessions.forEach(sess => {
+      const td = document.createElement('td');
+      let present = 0;
+      group.students.forEach(s => { if(group.attendance[s.ced] && group.attendance[s.ced][sess.date]) present++; });
+      td.textContent = present + '/' + group.students.length;
+      trf.appendChild(td);
+    });
+    group.students.forEach(s => {
+      const st = computeStats(group, s.ced);
+      totalAsist += st.asist;
+      if(st.derecho) totalDerecho++;
+    });
+    const avgPct = totalPosible ? Math.round((totalAsist/totalPosible)*1000)/10 : 0;
+    const tdA = document.createElement('td'); tdA.textContent = totalAsist; trf.appendChild(tdA);
+    const tdI = document.createElement('td'); tdI.textContent = (totalPosible-totalAsist); trf.appendChild(tdI);
+    const tdP = document.createElement('td'); tdP.className='foot-avg'; tdP.textContent = avgPct.toFixed(1)+'%'; trf.appendChild(tdP);
+    const tdD = document.createElement('td'); tdD.textContent = totalDerecho + '/' + group.students.length; trf.appendChild(tdD);
+    tfoot.appendChild(trf);
+    table.appendChild(tfoot);
+
+    return table;
+  }
+
+  function pctHtml(pct){
+    return '<div class="pct-wrap"><span class="pct-num">' + pct.toFixed(1) + '%</span><span class="pct-bar"><span class="pct-fill" style="width:' + Math.min(pct,100) + '%"></span></span></div>';
+  }
+  function badgeHtml(derecho){ return derecho ? '<span class="badge si">Sí</span>' : '<span class="badge no">No</span>'; }
+
+  function updateSummary(){
+    const group = activeGroup();
+    const strip = document.getElementById('summaryStrip');
+    if(!strip) return;
+    let totalAsist = 0, totalPosible = group.students.length * group.sessions.length, totalDerecho = 0;
+    group.students.forEach(s => {
+      const st = computeStats(group, s.ced);
+      totalAsist += st.asist;
+      if(st.derecho) totalDerecho++;
+    });
+    const avgPct = totalPosible ? Math.round((totalAsist/totalPosible)*1000)/10 : 0;
+    const cards = [
+      {num: group.students.length, label:'Estudiantes en esta hoja'},
+      {num: group.sessions.length, label:'Sesiones programadas'},
+      {num: avgPct.toFixed(1)+'%', label:'Promedio de asistencia'},
+      {num: totalDerecho + ' / ' + group.students.length, label:'Con derecho a nota (>50%)'},
+    ];
+    strip.innerHTML = '';
+    cards.forEach(c => {
+      const div = document.createElement('div'); div.className = 'card';
+      div.innerHTML = '<div class="num">' + c.num + '</div><div class="label">' + c.label + '</div>';
+      strip.appendChild(div);
+    });
+  }
+
+  function escapeHtml(str){
+    return String(str).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+  }
+  function escapeAttr(str){ return escapeHtml(str); }
+
+  /* ---------- render principal ---------- */
+  function renderApp(){
+    renderTabs();
+    renderWorkspace();
+  }
+
+  /* ---------- eventos globales ---------- */
+  document.getElementById('btnCrearLibro').addEventListener('click', () => {
+    let n = parseInt(document.getElementById('numHojas').value, 10);
+    if(isNaN(n) || n < 1) n = 1;
+    if(n > 7) n = 7;
+    const groups = [];
+    for(let i=1;i<=n;i++) groups.push(emptyGroup(i));
+    workbook = {groups, activeIndex: 0};
+    saveWorkbook();
+    document.getElementById('setupOverlay').style.display = 'none';
+    document.getElementById('app').style.display = 'block';
+    renderApp();
+  });
+
+  document.getElementById('btnSave').addEventListener('click', () => saveWorkbook(true));
+  document.getElementById('btnPrint').addEventListener('click', () => window.print());
+  document.getElementById('btnResetAtt').addEventListener('click', () => {
+    const group = activeGroup();
+    if(!confirm('¿Reiniciar toda la asistencia marcada en la hoja "' + group.tabName + '"? Esta acción no se puede deshacer.')) return;
+    group.attendance = {};
+    saveWorkbook();
+    renderWorkspace();
+  });
+
+  /* ---------- arranque ---------- */
+  if(loadWorkbook() && workbook && workbook.groups && workbook.groups.length){
+    document.getElementById('setupOverlay').style.display = 'none';
+    document.getElementById('app').style.display = 'block';
+    renderApp();
+  } else {
+    document.getElementById('setupOverlay').style.display = 'flex';
+  }
+})();
+</script>
+</body>
+</html>
