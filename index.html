@@ -24,7 +24,7 @@
   .sheet{ max-width:1320px; margin:0 auto; background:#fffdf8; border:1px solid var(--paper-line); box-shadow:0 1px 0 rgba(20,48,77,.04),0 18px 40px -30px rgba(11,31,51,.5); }
 
   /* ===== overlay setup ===== */
-  #setupOverlay{
+  #setupOverlay, #authOverlay{
     position:fixed; inset:0; background:rgba(11,31,51,.72); display:flex; align-items:center; justify-content:center; z-index:50; padding:20px;
   }
   .setup-card{
@@ -191,7 +191,7 @@
 
   @media print{
     body{ background:#fff; padding:0; background-image:none; }
-    .toolbar, .tabbar, details.panel, #setupOverlay{ display:none !important; }
+    .toolbar, .tabbar, details.panel, #setupOverlay, #authOverlay{ display:none !important; }
     .sheet{ box-shadow:none; border:none; }
     header.letterhead, table.att thead th{ -webkit-print-color-adjust:exact; print-color-adjust:exact; }
   }
@@ -202,6 +202,28 @@
 </style>
 </head>
 <body>
+
+<div id="authOverlay" style="display:none;">
+  <div class="setup-card">
+    <div class="head">
+      <p class="eyebrow">Universidad de Panamá</p>
+      <h2>Libreta de Control de Asistencia</h2>
+    </div>
+    <div class="body">
+      <p class="hint" style="margin-top:0;margin-bottom:14px;">Inicia sesión con tu correo para ver y editar únicamente tus propias hojas de asistencia (hasta 7 grupos por profesor).</p>
+      <label for="authEmail">Correo electrónico</label>
+      <input type="email" id="authEmail" placeholder="profesor@correo.com" style="width:100%;padding:9px 10px;border:1px solid var(--paper-line);border-radius:4px;font-size:13px;margin-bottom:12px;">
+      <label for="authPass">Contraseña</label>
+      <input type="password" id="authPass" placeholder="Mínimo 6 caracteres" style="width:100%;padding:9px 10px;border:1px solid var(--paper-line);border-radius:4px;font-size:13px;">
+      <p class="hint" id="authError" style="color:var(--no);display:none;"></p>
+      <div class="actions" style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px;">
+        <button class="btn" id="btnRegister">Crear cuenta nueva</button>
+        <button class="btn primary" id="btnLogin">Iniciar sesión</button>
+      </div>
+      <p class="hint" style="margin-top:14px;">¿Olvidaste tu contraseña? <a href="#" id="btnForgotPass">Recuperarla por correo</a>.</p>
+    </div>
+  </div>
+</div>
 
 <div id="setupOverlay">
   <div class="setup-card">
@@ -237,7 +259,7 @@
   <div class="tabbar" id="tabBar"></div>
 
   <div class="toolbar">
-    <span class="status"><span class="dot" id="statusDot"></span><span id="statusText">Listo</span></span>
+    <span class="status"><span class="dot" id="statusDot"></span><span id="statusText">Listo</span><span id="loggedInWrap" style="display:none;"> · Sesión: <b id="loggedInAs"></b> <button class="btn small" id="btnLogout" style="margin-left:6px;">Cerrar sesión</button></span></span>
     <div class="btn-group">
       <button class="btn primary" id="btnSave">Guardar libro</button>
       <button class="btn gold" id="btnPull">Actualizar desde la nube</button>
@@ -296,8 +318,9 @@
      Ver el archivo README.md del repositorio para instrucciones
      completas y las reglas de seguridad recomendadas.
      ============================================================ -->
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/firebase/10.12.2/firebase-app-compat.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/firebase/10.12.2/firebase-auth-compat.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/firebase/10.12.2/firebase-firestore-compat.min.js"></script>
 <script>
   // ⬇️ REEMPLAZA este objeto con el "firebaseConfig" de tu propio proyecto Firebase.
   const FIREBASE_CONFIG = {
@@ -309,15 +332,16 @@
     appId: "1:338652843688:web:59bba4b8fbe163a9f33c9d"
   };
   // Identificador único de este libro dentro de la base de datos.
-  // Si vas a manejar varias libretas independientes, usa un ID distinto en cada una.
-  const FIRESTORE_DOC_PATH = ["libretas_asistencia", "libro-principal"];
+  const FIRESTORE_COLLECTION = "libretas_asistencia";
 
   let cloudEnabled = false;
   let firestoreDb = null;
+  let firebaseAuth = null;
   try{
     if(FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.apiKey !== "TU_API_KEY"){
       firebase.initializeApp(FIREBASE_CONFIG);
       firestoreDb = firebase.firestore();
+      firebaseAuth = firebase.auth();
       cloudEnabled = true;
     }
   }catch(e){
@@ -376,13 +400,18 @@
     if(d) d.className = "dot" + (saving ? " saving" : "");
   }
 
+  let currentUser = null; // usuario autenticado (profesor) cuando la nube está activada
+
   function cloudDocRef(){
-    return firestoreDb.collection(FIRESTORE_DOC_PATH[0]).doc(FIRESTORE_DOC_PATH[1]);
+    const uid = currentUser ? currentUser.uid : 'sin-sesion';
+    return firestoreDb.collection(FIRESTORE_COLLECTION).doc(uid);
   }
 
   // Copia local de respaldo, solo para poder seguir trabajando si se pierde la conexión.
+  // Se guarda por profesor (o de forma general si la nube no está activada).
   function cacheLocally(){
-    try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(workbook)); }catch(e){ /* sin espacio o bloqueado, se ignora */ }
+    const key = (cloudEnabled && currentUser) ? (STORAGE_KEY + '_' + currentUser.uid) : STORAGE_KEY;
+    try{ localStorage.setItem(key, JSON.stringify(workbook)); }catch(e){ /* sin espacio o bloqueado, se ignora */ }
   }
 
   function saveWorkbook(immediate){
@@ -447,7 +476,8 @@
       }
     }
     try{
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const key = (cloudEnabled && currentUser) ? (STORAGE_KEY + '_' + currentUser.uid) : STORAGE_KEY;
+      const raw = localStorage.getItem(key);
       if(raw){ workbook = JSON.parse(raw); return true; }
     }catch(e){ console.error(e); }
     return false;
@@ -1114,12 +1144,90 @@
   const cloudHint = document.getElementById('cloudStatusHint');
   if(cloudHint){
     cloudHint.innerHTML = cloudEnabled
-      ? '☁️ Sincronización en la nube <b>activada</b>: la información será la misma en cualquier dispositivo que abra este enlace.'
+      ? '☁️ Sincronización en la nube <b>activada</b>: esta información es solo de tu cuenta y estará disponible en cualquier dispositivo donde inicies sesión.'
       : '⚠️ Sincronización en la nube <b>no configurada</b>: los datos solo se guardarán en este navegador. Revise el README.md para activarla.';
   }
 
+  /* ---------- autenticación (una cuenta por profesor) ---------- */
+  function authErrorMessage(code){
+    const map = {
+      'auth/email-already-in-use': 'Ya existe una cuenta con ese correo. Intenta iniciar sesión en vez de crear una cuenta nueva.',
+      'auth/invalid-email': 'El correo electrónico no es válido.',
+      'auth/weak-password': 'La contraseña debe tener al menos 6 caracteres.',
+      'auth/user-not-found': 'No existe ninguna cuenta con ese correo. Verifica o crea una cuenta nueva.',
+      'auth/wrong-password': 'La contraseña es incorrecta.',
+      'auth/invalid-credential': 'Correo o contraseña incorrectos.',
+      'auth/too-many-requests': 'Demasiados intentos fallidos. Espera unos minutos e inténtalo de nuevo.',
+      'auth/missing-password': 'Ingresa una contraseña.',
+    };
+    return map[code] || ('No se pudo completar la operación (' + code + ').');
+  }
+  function showAuthError(msg){
+    const el = document.getElementById('authError');
+    if(!el) return;
+    el.textContent = msg;
+    el.style.display = msg ? 'block' : 'none';
+  }
+
+  if(cloudEnabled){
+    document.getElementById('btnLogin').addEventListener('click', async () => {
+      const email = document.getElementById('authEmail').value.trim();
+      const pass = document.getElementById('authPass').value;
+      if(!email || !pass){ showAuthError('Ingresa tu correo y contraseña.'); return; }
+      showAuthError('');
+      try{ await firebaseAuth.signInWithEmailAndPassword(email, pass); }
+      catch(e){ showAuthError(authErrorMessage(e.code)); }
+    });
+
+    document.getElementById('btnRegister').addEventListener('click', async () => {
+      const email = document.getElementById('authEmail').value.trim();
+      const pass = document.getElementById('authPass').value;
+      if(!email || !pass){ showAuthError('Ingresa tu correo y una contraseña para crear tu cuenta.'); return; }
+      if(pass.length < 6){ showAuthError('La contraseña debe tener al menos 6 caracteres.'); return; }
+      showAuthError('');
+      try{ await firebaseAuth.createUserWithEmailAndPassword(email, pass); }
+      catch(e){ showAuthError(authErrorMessage(e.code)); }
+    });
+
+    document.getElementById('btnForgotPass').addEventListener('click', async (ev) => {
+      ev.preventDefault();
+      const email = document.getElementById('authEmail').value.trim();
+      if(!email){ showAuthError('Escribe tu correo arriba y vuelve a presionar "Recuperarla por correo".'); return; }
+      try{
+        await firebaseAuth.sendPasswordResetEmail(email);
+        showAuthError('');
+        alert('Te enviamos un correo a ' + email + ' con instrucciones para restablecer tu contraseña.');
+      }catch(e){ showAuthError(authErrorMessage(e.code)); }
+    });
+
+    const btnLogout = document.getElementById('btnLogout');
+    if(btnLogout) btnLogout.addEventListener('click', async () => {
+      if(!confirm('¿Cerrar sesión? Podrás volver a entrar con tu correo y contraseña.')) return;
+      await firebaseAuth.signOut();
+    });
+
+    firebaseAuth.onAuthStateChanged(async (user) => {
+      currentUser = user;
+      document.getElementById('authOverlay').style.display = 'none';
+      document.getElementById('setupOverlay').style.display = 'none';
+      document.getElementById('app').style.display = 'none';
+      workbook = null;
+      if(user){
+        const who = document.getElementById('loggedInAs');
+        if(who) who.textContent = user.email;
+        const wrap = document.getElementById('loggedInWrap');
+        if(wrap) wrap.style.display = 'inline';
+        await start();
+      } else {
+        const wrap = document.getElementById('loggedInWrap');
+        if(wrap) wrap.style.display = 'none';
+        document.getElementById('authOverlay').style.display = 'flex';
+      }
+    });
+  }
+
   /* ---------- arranque ---------- */
-  (async function start(){
+  async function start(){
     setStatus(cloudEnabled ? "Conectando con la nube…" : "Cargando…", true);
     const found = await loadWorkbook();
     if(found && workbook && workbook.groups && workbook.groups.length){
@@ -1130,7 +1238,11 @@
     } else {
       document.getElementById('setupOverlay').style.display = 'flex';
     }
-  })();
+  }
+
+  if(!cloudEnabled){
+    start();
+  }
 })();
 </script>
 </body>
