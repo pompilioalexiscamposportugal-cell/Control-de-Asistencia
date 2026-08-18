@@ -213,8 +213,14 @@
       <label for="numHojas">¿Cuántas hojas de asistencia necesita? (grupos)</label>
       <input type="number" id="numHojas" min="1" max="7" value="1">
       <p class="hint">Puede administrar hasta <b>7 grupos distintos</b> en un mismo archivo, cada uno con su propia asignatura, lista de estudiantes y fechas de clase. Podrá agregar o quitar hojas después si lo necesita.</p>
+      <p class="hint" id="cloudStatusHint"></p>
       <div class="actions">
         <button class="btn primary" id="btnCrearLibro">Crear libro de control</button>
+      </div>
+      <div style="margin-top:16px;padding-top:14px;border-top:1px dashed var(--paper-line);text-align:center;">
+        <p class="hint" style="margin-bottom:8px;">¿Ya tienes un archivo de respaldo (.json) descargado de otro dispositivo?</p>
+        <button class="btn small" id="btnImportSetup">Abrir copia de respaldo</button>
+        <input type="file" id="importFileInputSetup" accept=".json" style="display:none">
       </div>
     </div>
   </div>
@@ -234,9 +240,20 @@
     <span class="status"><span class="dot" id="statusDot"></span><span id="statusText">Listo</span></span>
     <div class="btn-group">
       <button class="btn primary" id="btnSave">Guardar libro</button>
+      <button class="btn gold" id="btnPull">Actualizar desde la nube</button>
+      <button class="btn" id="btnExport">Descargar copia (respaldo)</button>
+      <button class="btn" id="btnImport2">Abrir copia (respaldo)</button>
+      <input type="file" id="importFileInput" accept=".json" style="display:none">
       <button class="btn" id="btnPrint">Imprimir hoja actual</button>
       <button class="btn danger" id="btnResetAtt">Reiniciar asistencia de esta hoja</button>
     </div>
+  </div>
+  <div class="toolbar" style="padding-top:0;border-top:none;background:transparent;">
+    <p style="font-size:11.5px;color:var(--ink-soft);margin:0;">
+      💡 ¿Vas a usar la libreta desde otra computadora o celular y no configuraste la nube? Usa
+      <b>"Descargar copia"</b> aquí, envíate ese archivo (por correo, WhatsApp o USB), y en el otro
+      dispositivo usa <b>"Abrir copia"</b> para cargar la misma información.
+    </p>
   </div>
 
   <div class="workspace" id="workspace"></div>
@@ -257,9 +274,61 @@
   }
 </script>
 
+<!-- ============================================================
+     ALMACENAMIENTO COMPARTIDO EN LA NUBE (Firebase Firestore)
+     ============================================================
+     Esto permite que TODOS los dispositivos/navegadores que abran
+     este mismo enlace vean y editen la MISMA información, en vez
+     de que cada equipo guarde su propia copia local.
+
+     PASOS PARA ACTIVARLO (una sola vez, gratis):
+       1. Ir a https://console.firebase.google.com y crear un
+          proyecto nuevo (no requiere tarjeta de crédito).
+       2. En el menú izquierdo: Compilación (Build) → Firestore
+          Database → Crear base de datos → modo de prueba.
+       3. En "Configuración del proyecto" (ícono de engranaje) →
+          pestaña "General" → sección "Tus apps" → agregar una
+          app Web (ícono </>) → copiar el objeto firebaseConfig
+          que aparece.
+       4. Pegar ese objeto reemplazando el de abajo (FIREBASE_CONFIG).
+       5. Volver a subir este archivo a GitHub / Netlify / Vercel.
+
+     Ver el archivo README.md del repositorio para instrucciones
+     completas y las reglas de seguridad recomendadas.
+     ============================================================ -->
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+  // ⬇️ REEMPLAZA este objeto con el "firebaseConfig" de tu propio proyecto Firebase.
+  const FIREBASE_CONFIG = {
+    apiKey: "AIzaSyCoDfA6U7oZWBwa4gbTFgVUV1Pdi-QHCnE",
+    authDomain: "cuaderno-de-asistencia.firebaseapp.com",
+    projectId: "cuaderno-de-asistencia",
+    storageBucket: "cuaderno-de-asistencia.firebasestorage.app",
+    messagingSenderId: "338652843688",
+    appId: "1:338652843688:web:59bba4b8fbe163a9f33c9d"
+  };
+  // Identificador único de este libro dentro de la base de datos.
+  // Si vas a manejar varias libretas independientes, usa un ID distinto en cada una.
+  const FIRESTORE_DOC_PATH = ["libretas_asistencia", "libro-principal"];
+
+  let cloudEnabled = false;
+  let firestoreDb = null;
+  try{
+    if(FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.apiKey !== "TU_API_KEY"){
+      firebase.initializeApp(FIREBASE_CONFIG);
+      firestoreDb = firebase.firestore();
+      cloudEnabled = true;
+    }
+  }catch(e){
+    console.error("No se pudo inicializar Firebase:", e);
+    cloudEnabled = false;
+  }
+</script>
+
 <script>
 (function(){
-  const STORAGE_KEY = "libreta_asistencia_multiple_v1";
+  const STORAGE_KEY = "libreta_asistencia_multiple_v1"; // copia local de respaldo (modo sin conexión)
   const CED_RE = /\b\d{1,2}-\d{2,4}-\d{1,6}\b/;
   const DOW_NAMES = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
   const DOW_SHORT = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
@@ -307,22 +376,76 @@
     if(d) d.className = "dot" + (saving ? " saving" : "");
   }
 
+  function cloudDocRef(){
+    return firestoreDb.collection(FIRESTORE_DOC_PATH[0]).doc(FIRESTORE_DOC_PATH[1]);
+  }
+
+  // Copia local de respaldo, solo para poder seguir trabajando si se pierde la conexión.
+  function cacheLocally(){
+    try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(workbook)); }catch(e){ /* sin espacio o bloqueado, se ignora */ }
+  }
+
   function saveWorkbook(immediate){
     setStatus("Guardando…", true);
     clearTimeout(saveTimer);
-    const doSave = () => {
+    const doSave = async () => {
+      cacheLocally();
+      if(!cloudEnabled){
+        setStatus(immediate ? "Guardado solo en este navegador (nube no configurada)" : "Guardado local", false);
+        return;
+      }
       try{
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(workbook));
-        setStatus(immediate ? "Libro guardado correctamente ✓" : "Guardado", false);
+        await cloudDocRef().set(workbook);
+        setStatus(immediate ? "Libro guardado en la nube ✓ (disponible en todos los dispositivos)" : "Sincronizado con la nube", false);
       }catch(e){
         console.error(e);
-        setStatus("No se pudo guardar (memoria del navegador llena o bloqueada)", false);
+        setStatus("No se pudo sincronizar con la nube (se guardó solo en este navegador)", false);
       }
     };
-    if(immediate) doSave(); else saveTimer = setTimeout(doSave, 250);
+    if(immediate) doSave(); else saveTimer = setTimeout(doSave, 400);
   }
 
-  function loadWorkbook(){
+  // Trae la última versión guardada en la nube (por si otro dispositivo hizo cambios).
+  async function pullFromCloud(showConfirmIfBusy){
+    if(!cloudEnabled){ alert('La sincronización en la nube no está configurada en este archivo. Revise el README para activarla.'); return; }
+    if(showConfirmIfBusy && workbook){
+      if(!confirm('Esto reemplazará lo que ve en pantalla con la última versión guardada en la nube. Si tiene cambios sin guardar aquí, se perderán. ¿Desea continuar?')) return;
+    }
+    setStatus("Actualizando desde la nube…", true);
+    try{
+      const snap = await cloudDocRef().get();
+      if(snap.exists){
+        workbook = snap.data();
+        if(workbook.activeIndex >= workbook.groups.length) workbook.activeIndex = 0;
+        cacheLocally();
+        document.getElementById('setupOverlay').style.display = 'none';
+        document.getElementById('app').style.display = 'block';
+        renderApp();
+        setStatus("Actualizado desde la nube ✓", false);
+      } else {
+        setStatus("Aún no hay datos guardados en la nube para esta libreta", false);
+      }
+    }catch(e){
+      console.error(e);
+      setStatus("No se pudo conectar con la nube. Mostrando la última copia disponible.", false);
+    }
+  }
+
+  // Carga inicial: intenta primero la nube (fuente compartida); si falla, usa la copia local.
+  async function loadWorkbook(){
+    if(cloudEnabled){
+      try{
+        const snap = await cloudDocRef().get();
+        if(snap.exists){
+          workbook = snap.data();
+          if(workbook.activeIndex >= workbook.groups.length) workbook.activeIndex = 0;
+          cacheLocally();
+          return true;
+        }
+      }catch(e){
+        console.error("No se pudo leer de la nube, se intentará con la copia local:", e);
+      }
+    }
     try{
       const raw = localStorage.getItem(STORAGE_KEY);
       if(raw){ workbook = JSON.parse(raw); return true; }
@@ -920,6 +1043,62 @@
   });
 
   document.getElementById('btnSave').addEventListener('click', () => saveWorkbook(true));
+  document.getElementById('btnPull').addEventListener('click', () => pullFromCloud(true));
+
+  // ---- Exportar / Importar copia de respaldo (sin necesidad de configurar nada) ----
+  document.getElementById('btnExport').addEventListener('click', () => {
+    try{
+      const fecha = new Date().toISOString().slice(0,10);
+      const blob = new Blob([JSON.stringify(workbook, null, 2)], {type: 'application/json'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'copia-libreta-asistencia-' + fecha + '.json';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setStatus('Copia descargada ✓ (envíala al otro dispositivo y ábrela ahí con "Abrir copia")', false);
+    }catch(e){
+      console.error(e);
+      alert('No se pudo generar el archivo de respaldo.');
+    }
+  });
+
+  document.getElementById('btnImport2').addEventListener('click', () => {
+    document.getElementById('importFileInput').click();
+  });
+  document.getElementById('importFileInput').addEventListener('change', (e) => importBackupFile(e.target.files[0], true, () => { e.target.value=''; }));
+
+  document.getElementById('btnImportSetup').addEventListener('click', () => {
+    document.getElementById('importFileInputSetup').click();
+  });
+  document.getElementById('importFileInputSetup').addEventListener('change', (e) => importBackupFile(e.target.files[0], false, () => { e.target.value=''; }));
+
+  async function importBackupFile(file, askConfirm, cleanup){
+    if(!file){ if(cleanup) cleanup(); return; }
+    if(askConfirm && workbook){
+      if(!confirm('Esto reemplazará toda la información que ve en pantalla por la que trae el archivo de respaldo. ¿Desea continuar?')){ if(cleanup) cleanup(); return; }
+    }
+    try{
+      const text = await file.text();
+      const data = JSON.parse(text);
+      if(!data || !Array.isArray(data.groups) || !data.groups.length) throw new Error('El archivo no tiene el formato esperado.');
+      workbook = data;
+      if(workbook.activeIndex >= workbook.groups.length) workbook.activeIndex = 0;
+      cacheLocally();
+      saveWorkbook(); // también intenta sincronizar a la nube si está configurada
+      document.getElementById('setupOverlay').style.display = 'none';
+      document.getElementById('app').style.display = 'block';
+      renderApp();
+      setStatus('Copia cargada correctamente ✓', false);
+    }catch(err){
+      console.error(err);
+      alert('No se pudo abrir el archivo. Verifique que sea una copia de respaldo válida generada por esta misma aplicación (.json).');
+    }
+    if(cleanup) cleanup();
+  }
+
   document.getElementById('btnPrint').addEventListener('click', () => window.print());
   document.getElementById('btnResetAtt').addEventListener('click', () => {
     const group = activeGroup();
@@ -929,14 +1108,29 @@
     renderWorkspace();
   });
 
-  /* ---------- arranque ---------- */
-  if(loadWorkbook() && workbook && workbook.groups && workbook.groups.length){
-    document.getElementById('setupOverlay').style.display = 'none';
-    document.getElementById('app').style.display = 'block';
-    renderApp();
-  } else {
-    document.getElementById('setupOverlay').style.display = 'flex';
+  if(!cloudEnabled){
+    document.getElementById('btnPull').title = 'La sincronización en la nube no está configurada en este archivo (ver README.md)';
   }
+  const cloudHint = document.getElementById('cloudStatusHint');
+  if(cloudHint){
+    cloudHint.innerHTML = cloudEnabled
+      ? '☁️ Sincronización en la nube <b>activada</b>: la información será la misma en cualquier dispositivo que abra este enlace.'
+      : '⚠️ Sincronización en la nube <b>no configurada</b>: los datos solo se guardarán en este navegador. Revise el README.md para activarla.';
+  }
+
+  /* ---------- arranque ---------- */
+  (async function start(){
+    setStatus(cloudEnabled ? "Conectando con la nube…" : "Cargando…", true);
+    const found = await loadWorkbook();
+    if(found && workbook && workbook.groups && workbook.groups.length){
+      document.getElementById('setupOverlay').style.display = 'none';
+      document.getElementById('app').style.display = 'block';
+      renderApp();
+      setStatus(cloudEnabled ? "Datos cargados desde la nube" : "Datos cargados (solo en este navegador)", false);
+    } else {
+      document.getElementById('setupOverlay').style.display = 'flex';
+    }
+  })();
 })();
 </script>
 </body>
